@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any
-
+from tn.chinese.normalizer import Normalizer
 import numpy as np
 import soundfile as sf
 import torch
@@ -415,6 +415,7 @@ class OmniOpenAIServingSpeech(OpenAIServing, AudioMixin):
         # GLM-TTS lazy-cached resources (populated on first GLM-TTS request)
         self._glm_tts_text_tokenizer: object | None = None
         self._glm_tts_text_frontend: object | None = None
+        self._text_normalizer = None
 
         # Cache TTS configuration values (computed once, reused per request)
         self._max_instructions_length = self._compute_max_instructions_length()
@@ -2062,6 +2063,12 @@ class OmniOpenAIServingSpeech(OpenAIServing, AudioMixin):
 
         # Text content (always required)
         params["text"] = [request.input]
+        # 文本前处理
+        if self._text_normalizer is None:
+            from tn.chinese.normalizer import Normalizer
+            self._text_normalizer = Normalizer()
+        normalized_text = self._text_normalizer.normalize(request.input)
+        params["text"] = [normalized_text]
 
         # Task type
         if request.task_type is not None:
