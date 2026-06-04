@@ -243,11 +243,32 @@ class OmniStreamingSpeechHandler:
         request_id = None
         try:
             if config.stream_audio:
+                # === 新增:重切片参数 ===
+                SAMPLE_RATE = 24000           # 按你的实际采样率改
+                BYTES_PER_SAMPLE = 2          # 16bit PCM
+                SEND_CHUNK_MS = 200
+                SEND_CHUNK_BYTES = SAMPLE_RATE * BYTES_PER_SAMPLE * SEND_CHUNK_MS // 1000  # 9600
+                
+                pcm_buffer = bytearray()
                 request_id, generator, _ = await self._speech_service._prepare_speech_generation(request)
                 async with aclosing(self._speech_service._generate_pcm_chunks(generator, request_id)) as stream:
                     async for chunk in stream:
-                        total_bytes += len(chunk)
-                        await websocket.send_bytes(chunk)
+                        # total_bytes += len(chunk)
+                        # await websocket.send_bytes(chunk)
+                        pcm_buffer.extend(chunk)
+            
+                        # 按固定大小切片发送
+                        while len(pcm_buffer) >= SEND_CHUNK_BYTES:
+                            send_data = bytes(pcm_buffer[:SEND_CHUNK_BYTES])
+                            total_bytes += len(send_data)
+                            await websocket.send_bytes(send_data)
+                            del pcm_buffer[:SEND_CHUNK_BYTES]
+                    
+                    # === 尾包 flush(关键,不能漏!)===
+                    if pcm_buffer:
+                        total_bytes += len(pcm_buffer)
+                        await websocket.send_bytes(bytes(pcm_buffer))
+                        pcm_buffer.clear()
             else:
                 audio_bytes, _ = await self._speech_service._generate_audio_bytes(request)
                 total_bytes = len(audio_bytes)
